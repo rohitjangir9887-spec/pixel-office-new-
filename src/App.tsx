@@ -133,17 +133,27 @@ function OfficeHeader({ office, live, tab, setTab, unread, onLanguage }: {
   office: PublicOffice; live: boolean; tab: Tab; setTab: (tab: Tab) => void; unread: number; onLanguage: (language: Language) => void;
 }) {
   const t = useText();
-  const tabs: [Tab, string][] = [
-    ["office", t("ऑफिस", "Office", "Oficina")], ["business", t("प्रबंधन", "Manage", "Gestión")],
-    ["team", t("AI टीम", "AI team", "Equipo IA")], ["models", t("मॉडल", "Models", "Modelos")],
+  const tabs: [Tab, string, string][] = [
+    ["office", "▣", t("ऑफिस", "Office", "Oficina")], ["business", "▦", t("प्रबंधन", "Manage", "Gestión")],
+    ["team", "◉", t("AI टीम", "AI team", "Equipo IA")], ["models", "◇", t("मॉडल", "Models", "Modelos")],
   ];
   return (
     <header className="top">
-      <div className="brand"><div className="logo" aria-hidden="true">▦</div><b>{office.name}</b><span className={`live ${live ? "" : "off"}`}>● {live ? t("जुड़ा है", "Online", "En línea") : t("ऑफ़लाइन", "Offline", "Desconectado")}</span></div>
-      <nav aria-label={t("मुख्य मेनू", "Main menu", "Menú principal")}>
-        {tabs.map(([id, name]) => <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{name}
-          {id === "business" && unread > 0 && <em> {unread}</em>}
-        </button>)}
+      <div className="brand">
+        <div className="logo" aria-hidden="true">▦</div>
+        <div className="brand-info">
+          <b title={office.name}>{office.name}</b>
+          <span className={`live ${live ? "" : "off"}`}>{live ? t("जुड़ा है", "Online", "En línea") : t("ऑफ़लाइन", "Offline", "Desconectado")}</span>
+        </div>
+      </div>
+      <nav className="primary-nav" aria-label={t("मुख्य मेनू", "Main menu", "Menú principal")}>
+        {tabs.map(([id, icon, name]) => (
+          <button key={id} className={tab === id ? "on" : ""} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
+            <span className="nav-icon" aria-hidden="true">{icon}</span>
+            <span>{name}</span>
+            {id === "business" && unread > 0 && <em className="nav-count">{unread}</em>}
+          </button>
+        ))}
       </nav>
       <div className="header-tools">
         <IndiaClock />

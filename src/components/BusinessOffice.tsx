@@ -129,9 +129,9 @@ export function BusinessOffice({ office, data, openTaskId, setOpenTaskId, onSave
 
   return (
     <main className="editor business">
-      <div className="editor-head"><h2>{office.name}</h2><IndiaClock /></div>
+      <div className="editor-head"><h2>{office.name}</h2></div>
       <nav className="business-nav" aria-label={t("ऑफिस प्रबंधन", "Office management")}>
-        {sections.map(([id, name]) => <button key={id} className={section === id ? "on" : "ghost"} onClick={() => { setSection(id); setError(""); }}>{name}</button>)}
+        {sections.map(([id, name]) => <button key={id} className={section === id ? "on" : "ghost"} aria-current={section === id ? "page" : undefined} onClick={() => { setSection(id); setError(""); }}>{name}</button>)}
       </nav>
       {error && <p className="error" role="alert">{error}</p>}
       {section === "desk" && <div className="business-grid">
@@ -148,7 +148,9 @@ export function BusinessOffice({ office, data, openTaskId, setOpenTaskId, onSave
         <Box title={t("मेज़ पर आई फ़ाइलें", "Files on the desk")}>
           {!files.length && <p className="hint">{t("पूरा हुआ काम यहाँ आएगा।", "Completed work will arrive here.")}</p>}
           {files.map((task) => <button key={task.id} className="ghost file-link" onClick={() => open(task)}>
-            <span>📄 {task.title}</span><small>{task.assigneeName} {task.openedAt ? "" : t("· नई", "· New")}</small>
+            <span className="file-icon" aria-hidden="true">▤</span>
+            <span className="file-title">{task.title}<small>{task.assigneeName}</small></span>
+            {!task.openedAt && <span className="file-new">{t("नई", "New")}</span>}
           </button>)}
         </Box>
       </div>}
@@ -164,7 +166,7 @@ export function BusinessOffice({ office, data, openTaskId, setOpenTaskId, onSave
         </Box>
         <Box title={t("काम की स्थिति", "Task status")}>
           {data.tasks.map((task) => <article className="record" key={task.id}>
-            <strong>{task.title}</strong><span>{task.assigneeName} · {statuses[task.status]}</span>
+            <strong>{task.title}</strong><div className="task-meta"><span>{task.assigneeName}</span><span className="task-status" data-status={task.status}>{statuses[task.status]}</span></div>
             {task.error && <span className="error">{task.error}</span>}
             {!!task.activity.length && <details><summary>{t("मॉडल की गतिविधि", "Model activity")}</summary><ul>{task.activity.map((event, index) => <li key={index}>{modelPhases[event.phase]} · {event.model} · {modelStatuses[event.status]}</li>)}</ul></details>}
             {task.status === "done" && <button className="ghost" onClick={() => open(task)}>{t("फ़ाइल खोलें", "Open file")}</button>}
