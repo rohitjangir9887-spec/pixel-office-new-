@@ -1,3 +1,5 @@
+import type { ModelActivity } from "./business.ts";
+
 export type ProviderKind = "anthropic" | "openai" | "demo";
 
 export interface Provider {
@@ -65,7 +67,19 @@ export interface Layout {
   spots?: Seat[];
 }
 
+export type Language = "hi" | "en" | "es";
+
+export interface ModelChoice {
+  providerId: string;
+  model: string;
+}
+
 export interface Settings {
+  language?: Language;
+  realOnly?: boolean;
+  automaticModels?: boolean;
+  fallbackModels?: ModelChoice[];
+  reviewCount?: number;
   workspace: string;
   autoApprove: boolean;
   imageProviderId?: string;
@@ -111,5 +125,9 @@ export type OfficeEvent =
   | { type: "permission_resolved"; runId: string; agentId: string; callId: string; decision: PermissionDecision }
   | { type: "tool_result"; runId: string; agentId: string; callId: string; ok: boolean; output: string }
   | { type: "look_progress"; agentId: string; status: "drawing" | "done" | "error"; error?: string }
+  | { type: "task_review"; runId: string; agentId: string; model: string; text: string }
+  | ({ type: "model_attempt"; runId: string; agentId: string } & ModelActivity)
+  | { type: "business_changed" }
+  | { type: "file_delivered"; agentId: string }
   | { type: "run_done"; runId: string }
   | { type: "office"; office: PublicOffice };

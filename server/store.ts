@@ -35,6 +35,48 @@ export const DEFAULT_LAYOUT: Layout = {
   ],
 };
 
+export const NVIDIA_BASE = "https://integrate.api.nvidia.com/v1";
+
+export function nvidiaProvider(): Provider {
+  return { id: "nvidia", name: "NVIDIA NIM", kind: "openai", baseUrl: NVIDIA_BASE, apiKeyEnv: "NVIDIA_API_KEY" };
+}
+
+export function useNvidiaOnly(office: Office): boolean {
+  const existing = office.providers.find((provider) => provider.kind === "openai" &&
+    provider.baseUrl?.replace(/\/+$/, "") === NVIDIA_BASE);
+  const provider = { ...nvidiaProvider(), ...(existing?.apiKey ? { apiKey: existing.apiKey } : {}) };
+  const changed = JSON.stringify(office.providers) !== JSON.stringify([provider]);
+  office.providers = [provider];
+  office.settings ??= defaultSettings(office.providers);
+  let migrated = changed || !office.settings.realOnly || office.settings.autoApprove;
+  office.settings.autoApprove = false;
+  office.settings.realOnly = true;
+  for (const agent of office.agents) {
+    if (agent.providerId === provider.id || agent.providerId === existing?.id) {
+      agent.providerId = provider.id;
+      continue;
+    }
+    agent.providerId = provider.id;
+    agent.model = "";
+    migrated = true;
+  }
+  const fallbacks = office.settings.fallbackModels
+    ?.filter((choice) => choice.providerId === provider.id || choice.providerId === existing?.id)
+    .map((choice) => ({ ...choice, providerId: provider.id })) ?? [];
+  if (JSON.stringify(fallbacks) !== JSON.stringify(office.settings.fallbackModels)) migrated = true;
+  office.settings.fallbackModels = fallbacks;
+  if ((office.settings.reviewCount ?? 0) > fallbacks.length) {
+    office.settings.reviewCount = fallbacks.length;
+    migrated = true;
+  }
+  if (office.settings.imageProviderId && office.settings.imageProviderId !== provider.id) {
+    office.settings.imageProviderId = "";
+    office.settings.imageModel = "";
+    migrated = true;
+  }
+  return migrated;
+}
+
 export function defaultProviders(): Provider[] {
   return [
     { id: "demo", name: "Demo (sin API key)", kind: "demo" },
@@ -52,6 +94,11 @@ export function defaultProviders(): Provider[] {
 export function defaultSettings(providers: Provider[]): Settings {
   const image = providers.find((p) => p.kind === "openai" && resolveKey(p));
   return {
+    language: "hi",
+    realOnly: true,
+    automaticModels: false,
+    fallbackModels: [],
+    reviewCount: 0,
     workspace: process.env.OFFICE_WORKSPACE || homedir(),
     autoApprove: false,
     imageProviderId: image?.id ?? "",
@@ -63,6 +110,12 @@ export function migrateOffice(office: Office): boolean {
   const defaults = defaultSettings(office.providers ?? []);
   const current = office.settings as Partial<Settings> | undefined;
   const next: Settings = {
+    ...defaults,
+    language: current?.language ?? "es",
+    realOnly: current?.realOnly ?? true,
+    automaticModels: current?.automaticModels ?? false,
+    fallbackModels: current?.fallbackModels ?? [],
+    reviewCount: current?.reviewCount ?? 0,
     workspace: typeof current?.workspace === "string" && current.workspace ? current.workspace : defaults.workspace,
     autoApprove: typeof current?.autoApprove === "boolean" ? current.autoApprove : defaults.autoApprove,
     imageProviderId: typeof current?.imageProviderId === "string" ? current.imageProviderId : defaults.imageProviderId,
@@ -153,7 +206,7 @@ export function defaultOffice(): Office {
     agents,
     providers,
     layout: structuredClone(DEFAULT_LAYOUT),
-    settings: defaultSettings(providers),
+    settings: { ...defaultSettings(providers), language: "es", realOnly: false },
   };
 }
 
@@ -200,7 +253,7 @@ export class Store {
     public office: Office,
   ) {}
 
-  static async open(dataDir: string): Promise<Store> {
+  static async open(dataDir: string, allowLegacyProviders = false): Promise<Store> {
     await mkdir(dataDir, { recursive: true });
     const file = join(dataDir, "office.json");
     let office: Office;
@@ -208,14 +261,22 @@ export class Store {
       office = JSON.parse(await readFile(file, "utf8")) as Office;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      office = defaultOffice();
+      office = {
+        name: "Pixel Office",
+        agents: [],
+        providers: [nvidiaProvider()],
+        layout: structuredClone(DEFAULT_LAYOUT),
+      };
+      office.settings = defaultSettings(office.providers);
       migrateOffice(office);
       const store = new Store(file, office);
       await store.save();
       return store;
     }
     const store = new Store(file, office);
-    if (migrateOffice(office)) await store.save();
+    const migrated = migrateOffice(office);
+    const providersChanged = !allowLegacyProviders && useNvidiaOnly(office);
+    if (migrated || providersChanged) await store.save();
     return store;
   }
 

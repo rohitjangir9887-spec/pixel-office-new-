@@ -2,6 +2,7 @@ import type { OfficeEvent, ToolName } from "../shared/types.ts";
 
 export type Step =
   | { kind: "text"; text: string }
+  | { kind: "review"; model: string; text: string }
   | { kind: "tool"; callId: string; name: ToolName; summary: string; state: "running" | "asking" | "ok" | "error" | "denied"; output?: string };
 
 export interface RunEntry {
@@ -90,6 +91,8 @@ export function reduceRuns(runs: Run[], ev: OfficeEvent): Run[] {
             s.kind === "tool" && s.callId === ev.callId ? { ...s, state: s.state === "denied" ? "denied" : ev.ok ? "ok" : "error", output: ev.output } : s,
           ),
         }));
+      case "task_review":
+        return patchEntry(ev.agentId, (e) => ({ ...e, steps: [...e.steps, { kind: "review", model: ev.model, text: ev.text }] }));
       case "agent_done":
         return patchEntry(ev.agentId, (e) => ({
           ...e,

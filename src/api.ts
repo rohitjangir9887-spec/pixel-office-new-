@@ -1,3 +1,4 @@
+import type { Business } from "../shared/business.ts";
 import { useEffect, useRef, useState } from "react";
 import type { Agent, Layout, OfficeEvent, PermissionDecision, Provider, PublicOffice, Settings } from "../shared/types.ts";
 
@@ -13,6 +14,10 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 }
 
 export const api = {
+  business: () => call<Business>("GET", "/api/business"),
+  changeBusiness: (data: Record<string, unknown>) => call<unknown>("POST", "/api/business", data),
+  rename: (name: string) => call<{ name: string }>("PUT", "/api/office", { name }),
+  models: () => call<string[]>("GET", "/api/models"),
   office: () => call<PublicOffice>("GET", "/api/office"),
   createAgent: (a: Partial<Agent>) => call<Agent>("POST", "/api/agents", a),
   updateAgent: (id: string, a: Partial<Agent>) => call<Agent>("PUT", `/api/agents/${id}`, a),

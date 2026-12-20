@@ -995,3 +995,178 @@ details summary {
 .md code {
   font-size: 12px;
 }
+
+.header-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.header-tools select {
+  width: auto;
+}
+
+.header-tools time,
+.business time {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.app-error {
+  margin: 8px 16px;
+}
+
+.business-nav {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.business-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.business-box, .business-box .record, .task-file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.business-box p {
+  margin: 0;
+}
+
+.business-form, .record {
+  display: grid;
+  gap: 10px;
+}
+
+.record {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+
+.record button {
+  justify-self: start;
+}
+
+.record details {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.file-link {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: start;
+}
+
+.aura-balance {
+  font-size: clamp(22px, 4vw, 36px);
+  color: var(--green);
+}
+
+.task-file {
+  --c: var(--accent);
+  max-height: 88dvh;
+  overflow: auto;
+}
+
+.office {
+  background-size: 100% 100%;
+}
+
+.desk-marker, .guard-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: #151126e8;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: clamp(10px, 1.2vw, 14px);
+  max-width: 24%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.desk-marker {
+  pointer-events: auto;
+}
+
+.desk-marker.has-files {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+html[lang="hi"] {
+  --pixel: system-ui, sans-serif;
+  --mono: system-ui, sans-serif;
+}
+
+@media (max-width: 640px) {
+  .top {
+    position: static;
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .top > nav {
+    order: 3;
+    width: 100%;
+  }
+
+  .top > nav button {
+    flex: 1;
+  }
+
+  .header-tools {
+    font-size: 12px;
+  }
+
+  .business-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app button, .app select {
+    min-height: 44px;
+  }
+
+  .app .desk-marker {
+    min-height: 30px;
+  }
+
+  .app input, .app select, .app textarea {
+    font-size: 16px;
+  }
+
+  .stage-foot {
+    flex-wrap: wrap;
+  }
+}
+
+.office-occupant {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  width: clamp(24px, 5vw, 76px);
+  aspect-ratio: 30 / 44;
+}
+
+.office-occupant canvas {
+  cursor: inherit;
+}
+
+.boss-seat::before {
+  content: "";
+  position: absolute;
+  inset: 53% 16% 1%;
+  border: 2px solid #151422;
+  border-radius: 6px 6px 4px 4px;
+  background: #3f3155;
+  box-shadow: 0 3px 0 #1d1828;
+}

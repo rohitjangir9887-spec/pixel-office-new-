@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage, Provider } from "../shared/types.ts";
-import { resolveKey } from "./store.ts";
+import { NVIDIA_BASE, resolveKey } from "./store.ts";
 import type { ToolSpec } from "./tools.ts";
 
 export { resolveKey };
@@ -99,6 +99,10 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
     signal,
   });
   if (!res.ok || !res.body) {
+    if (url.startsWith(NVIDIA_BASE + "/")) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`NVIDIA NIM HTTP ${res.status} ${res.statusText}`.trim());
+    }
     const text = await res.text().catch(() => "");
     throw new Error(`HTTP ${res.status} ${res.statusText}: ${text.slice(0, 300)}`);
   }
@@ -240,6 +244,7 @@ export class OpenAIToolCallAccumulator {
 async function* streamOpenAI(req: ChatRequest): AsyncGenerator<ChatChunk> {
   const key = resolveKey(req.provider);
   const base = (req.provider.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+  if (base === NVIDIA_BASE && !key) throw new Error("NVIDIA API key required / NVIDIA API की जोड़ें।");
   const headers: Record<string, string> = key ? { authorization: `Bearer ${key}` } : {};
   const tools = req.tools?.length
     ? {
@@ -253,22 +258,29 @@ async function* streamOpenAI(req: ChatRequest): AsyncGenerator<ChatChunk> {
       model: req.model,
       messages: toOpenAIMessages(req.system, req.messages),
       stream: true,
-      stream_options: { include_usage: true },
+      ...(base === NVIDIA_BASE ? { max_tokens: 4096 } : { stream_options: { include_usage: true } }),
       ...tools,
     },
     req.signal,
   );
   let usage: ChatChunk["usage"];
   const acc = new OpenAIToolCallAccumulator();
+  let completed = false;
   for await (const msg of parseSSE(body)) {
-    if (msg.data === "[DONE]") break;
+    if (msg.data === "[DONE]") {
+      completed = true;
+      break;
+    }
     let payload: any;
     try {
       payload = JSON.parse(msg.data);
     } catch {
       continue;
     }
-    if (payload.error) throw new Error(`OpenAI: ${payload.error.message ?? msg.data.slice(0, 300)}`);
+    if (payload.error) throw new Error(base === NVIDIA_BASE ? "NVIDIA NIM stream returned an error." : `OpenAI: ${payload.error.message ?? msg.data.slice(0, 300)}`);
+    const reason = payload.choices?.[0]?.finish_reason;
+    if (base === NVIDIA_BASE && reason === "length") throw new Error("NVIDIA NIM reached its output limit.");
+    if (reason) completed = true;
     const delta = payload.choices?.[0]?.delta;
     const text = delta?.content;
     if (typeof text === "string" && text) yield { text };
@@ -277,6 +289,7 @@ async function* streamOpenAI(req: ChatRequest): AsyncGenerator<ChatChunk> {
       usage = { input: payload.usage.prompt_tokens ?? 0, output: payload.usage.completion_tokens ?? 0 };
     }
   }
+  if (base === NVIDIA_BASE && !completed) throw new Error("NVIDIA NIM stream ended before completing the answer.");
   const toolCalls = acc.result();
   if (toolCalls.length) yield { toolCalls };
   if (usage) yield { usage };

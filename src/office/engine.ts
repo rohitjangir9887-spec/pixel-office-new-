@@ -53,6 +53,15 @@ export class OfficeEngine {
   chars = new Map<string, Character>();
   layout: Layout | null = null;
   effects: { kind: "sparkle" | "paper"; x: number; y: number; tx?: number; ty?: number; color: string }[] = [];
+  language: "hi" | "en" | "es" = "hi";
+  private sayText(hi: string, en: string, es: string) {
+    return { hi, en, es }[this.language];
+  }
+
+  bossDesk() {
+    return { x: (this.layout?.width ?? 1672) * 0.86, y: (this.layout?.height ?? 940) * 0.9 };
+  }
+
   boardText = "";
   boardTitle = "";
   now = 0;
@@ -60,6 +69,7 @@ export class OfficeEngine {
   setOffice(office: PublicOffice) {
     const first = !this.layout;
     this.layout = office.layout;
+    this.language = office.settings?.language ?? "hi";
     const seen = new Set<string>();
     for (const agent of office.agents) {
       seen.add(agent.id);
@@ -81,7 +91,7 @@ export class OfficeEngine {
           blinkAt: 2 + Math.random() * 4,
           working: false,
           thinking: false,
-          bubble: first ? null : "¡Hola! 👋",
+          bubble: first ? null : this.sayText("नमस्ते 👋", "Hello 👋", "¡Hola! 👋"),
           bubbleUntil: this.now + 3,
           gone: false,
         };
@@ -97,7 +107,7 @@ export class OfficeEngine {
     for (const c of this.chars.values()) {
       if (seen.has(c.id) || c.gone) continue;
       c.gone = true;
-      c.actions = [{ kind: "say", text: "¡Chau!", ms: 1200 }, { kind: "walk", to: office.layout.entry }, { kind: "vanish" }];
+      c.actions = [{ kind: "say", text: this.sayText("अलविदा", "Goodbye", "¡Chau!"), ms: 1200 }, { kind: "walk", to: office.layout.entry }, { kind: "vanish" }];
       this.stand(c);
     }
   }
@@ -163,7 +173,7 @@ export class OfficeEngine {
   handle(ev: OfficeEvent) {
     switch (ev.type) {
       case "run_start":
-        this.boardTitle = ev.target ? `→ ${this.chars.get(ev.target)?.agent.name ?? ""}` : "TAREA";
+        this.boardTitle = ev.target ? `→ ${this.chars.get(ev.target)?.agent.name ?? ""}` : this.sayText("काम", "TASK", "TAREA");
         this.boardText = ev.text;
         break;
       case "routing": {
@@ -185,7 +195,7 @@ export class OfficeEngine {
           lead.actions.push(
             { kind: "walk", to: { x: seat.x + 15 * s, y: seat.y + 3 * s } },
             { kind: "fx", fx: { kind: "paper", x: 0, y: 0, tx: seat.x, ty: seat.y - 30 * s, color: lead.agent.appearance.shirt } },
-            { kind: "say", text: `📄 ${target.agent.name}, esto es tuyo`, ms: 1300 },
+            { kind: "say", text: `📄 ${target.agent.name}`, ms: 1300 },
           );
         }
         this.sendHome(lead);
@@ -209,10 +219,23 @@ export class OfficeEngine {
         const c = this.chars.get(ev.agentId);
         if (c) {
           c.working = false;
-          this.say(c.id, "✓ ¡Listo!", 4);
+          this.say(c.id, this.sayText("✓ काम पूरा", "✓ Done", "✓ ¡Listo!"), 4);
           const r = this.spriteRect(c);
           this.effects.push({ kind: "sparkle", x: c.x, y: r.y + r.h * 0.3, color: c.agent.appearance.shirt });
         }
+        break;
+      }
+      case "file_delivered": {
+        const c = this.chars.get(ev.agentId);
+        if (!c || c.gone) break;
+        const desk = this.bossDesk();
+        const scale = this.scaleAt(desk.y);
+        c.actions.push(
+          { kind: "walk", to: { x: desk.x - 16 * scale, y: desk.y } },
+          { kind: "fx", fx: { kind: "paper", x: 0, y: 0, tx: desk.x, ty: desk.y - 18 * scale, color: c.agent.appearance.shirt } },
+          { kind: "say", text: this.sayText("📄 आपकी फ़ाइल", "📄 Your file", "📄 Tu archivo"), ms: 1400 },
+        );
+        this.sendHome(c);
         break;
       }
       case "agent_error": {
@@ -220,7 +243,7 @@ export class OfficeEngine {
         if (c) {
           c.working = false;
           c.thinking = false;
-          this.say(c.id, "⚠ Algo falló", 6);
+          this.say(c.id, this.sayText("⚠ काम रुका", "⚠ Task interrupted", "⚠ Algo falló"), 6);
         }
         break;
       }
@@ -231,10 +254,10 @@ export class OfficeEngine {
         break;
       }
       case "permission_request":
-        this.say(ev.agentId, "🔐 Necesito tu permiso", 600);
+        this.say(ev.agentId, this.sayText("🔐 अनुमति चाहिए", "🔐 Permission needed", "🔐 Necesito tu permiso"), 600);
         break;
       case "permission_resolved":
-        this.say(ev.agentId, ev.decision === "deny" ? "😕 Ok, no lo hago" : "👍 ¡Gracias!", 2);
+        this.say(ev.agentId, ev.decision === "deny" ? this.sayText("अनुमति नहीं मिली", "Permission denied", "Permiso denegado") : "👍", 2);
         break;
       case "run_done":
         for (const c of this.chars.values()) c.thinking = false;

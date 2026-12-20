@@ -1,11 +1,11 @@
 {
   "name": "pixel-office",
   "version": "0.1.0",
-  "description": "An open-source pixel-art office where AI agents work as a team. Add people, give each one an editable role and model, and watch tasks get routed to whoever fits.",
+  "description": "A Hindi-first pixel-art office with NVIDIA NIM agents, a boss desk, and company operations.",
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
     "dev": "concurrently -k -n server,web -c magenta,cyan \"npm:dev:server\" \"npm:dev:web\"",

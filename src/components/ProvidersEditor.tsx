@@ -1,187 +1,121 @@
 import { useEffect, useState } from "react";
-import type { ProviderKind, PublicOffice, PublicProvider } from "../../shared/types.ts";
+import type { PublicOffice } from "../../shared/types.ts";
 import { api } from "../api.ts";
+import { useText } from "../language.ts";
 
-const KIND_HELP: Record<ProviderKind, string> = {
-  anthropic: "API de Anthropic (Claude).",
-  openai: "Cualquier API compatible con OpenAI: OpenAI, OpenRouter, Ollama (http://localhost:11434/v1), LM Studio, vLLM…",
-  demo: "Respuestas simuladas, sin red ni costo. Sirve para probar la oficina.",
-};
+export function ProvidersEditor({ office, models, setModels }: {
+  office: PublicOffice;
+  models: string[];
+  setModels: (models: string[]) => void;
+}) {
+  const t = useText();
+  const [key, setKey] = useState("");
+  const settings = office.settings;
+  const [automatic, setAutomatic] = useState(settings?.automaticModels ?? false);
+  const [backup1, setBackup1] = useState(settings?.fallbackModels?.[0]?.model ?? "");
+  const [backup2, setBackup2] = useState(settings?.fallbackModels?.[1]?.model ?? "");
+  const [reviews, setReviews] = useState(settings?.reviewCount ?? 0);
+  const [workspace, setWorkspace] = useState(settings?.workspace ?? "");
+  const [imageModel, setImageModel] = useState(settings?.imageModel ?? "");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const configured = office.providers.some((p) => p.id === "nvidia" && p.hasKey);
 
-function ProviderRow({ p, inUse, onError }: { p: PublicProvider; inUse: boolean; onError: (m: string) => void }) {
-  const [draft, setDraft] = useState({ ...p, apiKey: "" });
-  useEffect(() => setDraft({ ...p, apiKey: "" }), [p]);
-  const dirty = draft.apiKey !== "" || JSON.stringify({ ...draft, apiKey: undefined }) !== JSON.stringify({ ...p, apiKey: undefined });
+  useEffect(() => {
+    setAutomatic(settings?.automaticModels ?? false);
+    setBackup1(settings?.fallbackModels?.[0]?.model ?? "");
+    setBackup2(settings?.fallbackModels?.[1]?.model ?? "");
+    setReviews(settings?.reviewCount ?? 0);
+    setWorkspace(settings?.workspace ?? "");
+    setImageModel(settings?.imageModel ?? "");
+  }, [settings?.automaticModels, settings?.fallbackModels?.[0]?.model, settings?.fallbackModels?.[1]?.model, settings?.reviewCount, settings?.workspace, settings?.imageModel]);
+
+  const submit = async (action: () => Promise<unknown>, success: string) => {
+    setError("");
+    setMessage("");
+    setBusy(true);
+    try {
+      await action();
+      setMessage(success);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <article className="provider">
-      <div className="row3">
-        <label>
-          Nombre
-          <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-        </label>
-        <label>
-          Tipo
-          <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as ProviderKind })}>
-            <option value="anthropic">Anthropic</option>
-            <option value="openai">OpenAI-compatible</option>
-            <option value="demo">Demo</option>
-          </select>
-        </label>
-        <label>
-          Estado
-          <span className={`status ${p.kind === "demo" || p.hasKey ? "ok" : "off"}`}>
-            {p.kind === "demo" ? "listo" : p.hasKey ? "key cargada" : "sin key"}
-          </span>
-        </label>
-      </div>
-      <p className="hint">{KIND_HELP[draft.kind]}</p>
-      {draft.kind !== "demo" && (
-        <div className="row3">
-          <label>
-            URL base
-            <input
-              value={draft.baseUrl ?? ""}
-              placeholder={draft.kind === "anthropic" ? "https://api.anthropic.com" : "https://api.openai.com/v1"}
-              onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value || undefined })}
-            />
-          </label>
-          <label>
-            API key
-            <input
-              type="password"
-              value={draft.apiKey}
-              placeholder={p.hasKey ? "•••••• (guardada)" : "sk-…"}
-              onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
-            />
-          </label>
-          <label>
-            o variable de entorno
-            <input value={draft.apiKeyEnv ?? ""} placeholder="OPENAI_API_KEY" onChange={(e) => setDraft({ ...draft, apiKeyEnv: e.target.value || undefined })} />
-          </label>
-        </div>
-      )}
-      <div className="card-actions">
-        <span className="spacer" />
-        <button
-          className="ghost danger"
-          disabled={inUse}
-          title={inUse ? "Hay personas usando este proveedor" : ""}
-          onClick={async () => {
-            try {
-              await api.deleteProvider(p.id);
-            } catch (e) {
-              onError((e as Error).message);
-            }
-          }}
-        >
-          Borrar
-        </button>
-        <button
-          disabled={!dirty}
-          onClick={async () => {
-            const { hasKey: _h, ...rest } = draft;
-            try {
-              await api.updateProvider(p.id, { ...rest, apiKey: draft.apiKey || undefined });
-            } catch (e) {
-              onError((e as Error).message);
-            }
-          }}
-        >
-          Guardar
-        </button>
-      </div>
-    </article>
-  );
-}
-
-function SettingsCard({ office, onError }: { office: PublicOffice; onError: (m: string) => void }) {
-  const current = office.settings ?? { workspace: "", autoApprove: false };
-  const [draft, setDraft] = useState(current);
-  useEffect(() => setDraft(office.settings ?? { workspace: "", autoApprove: false }), [office.settings]);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(current);
-  return (
-    <article className="provider settings">
-      <h3>Ajustes</h3>
-      <label>
-        Carpeta de trabajo (donde leen y escriben las personas con acceso a la PC)
-        <input value={draft.workspace} onChange={(e) => setDraft({ ...draft, workspace: e.target.value })} placeholder="/home/vos/proyectos" />
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={draft.autoApprove} onChange={(e) => setDraft({ ...draft, autoApprove: e.target.checked })} />
-        Modo libre: no pedir permiso para escribir ni correr comandos
-      </label>
-      {draft.autoApprove && <p className="warn">Con el modo libre, cualquier persona con acceso a la PC ejecuta sin preguntarte. Usalo sólo si confiás en la tarea.</p>}
-      <div className="row2">
-        <label>
-          Proveedor de imágenes
-          <select value={draft.imageProviderId ?? ""} onChange={(e) => setDraft({ ...draft, imageProviderId: e.target.value })}>
-            <option value="">— ninguno —</option>
-            {office.providers
-              .filter((p) => p.kind === "openai")
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label>
-          Modelo de imágenes
-          <input value={draft.imageModel ?? ""} placeholder="gemini-3.1-flash-image / gpt-image-1" onChange={(e) => setDraft({ ...draft, imageModel: e.target.value })} />
-        </label>
-      </div>
-      <p className="hint">Se usa para “Dibujar con IA” en el Equipo. Sirve cualquier modelo que devuelva imágenes por chat (Gemini Image, OpenRouter) o por /images (OpenAI).</p>
-      <div className="card-actions">
-        <span className="spacer" />
-        <button
-          disabled={!dirty}
-          onClick={async () => {
-            try {
-              await api.saveSettings(draft);
-            } catch (e) {
-              onError((e as Error).message);
-            }
-          }}
-        >
-          Guardar ajustes
-        </button>
-      </div>
-    </article>
-  );
-}
-
-export function ProvidersEditor({ office }: { office: PublicOffice }) {
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <div className="editor">
+    <main className="editor">
       <div className="editor-head">
         <div>
-          <h2>Modelos</h2>
-          <p>
-            Conectá los proveedores que quieras. Las keys quedan sólo en tu servidor (<code>data/office.json</code>) y nunca vuelven al
-            navegador.
-          </p>
+          <h2>NVIDIA NIM</h2>
+          <p>{t("NVIDIA Build से मॉडल और API की लें। उपलब्ध मॉडल और उपयोग की सीमा आपके NVIDIA खाते पर निर्भर हैं।", "Get models and an API key from NVIDIA Build. Availability and usage limits depend on your NVIDIA account.")}</p>
         </div>
-        <button
-          onClick={async () => {
-            try {
-              await api.createProvider({ name: "Nuevo proveedor", kind: "openai", baseUrl: "http://localhost:11434/v1" });
-            } catch (e) {
-              setError((e as Error).message);
-            }
-          }}
-        >
-          + Proveedor
-        </button>
+        <a href="https://build.nvidia.com/explore/discover" target="_blank" rel="noreferrer">NVIDIA Build ↗</a>
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
+      {message && <p role="status">{message}</p>}
       <div className="cards">
-        <SettingsCard office={office} onError={setError} />
-        {office.providers.map((p) => (
-          <ProviderRow key={p.id} p={p} inUse={office.agents.some((a) => a.providerId === p.id)} onError={setError} />
-        ))}
+        <form className="provider settings" onSubmit={(event) => {
+          event.preventDefault();
+          void submit(async () => {
+            await api.updateProvider("nvidia", { apiKey: key });
+            setKey("");
+            setModels([]);
+          }, t("NVIDIA API की सेव हुई।", "NVIDIA API key saved."));
+        }}>
+          <h3>{t("API कनेक्शन", "API connection")}</h3>
+          <span className={configured ? "status ok" : "status off"}>{configured ? t("API की मौजूद है", "API key configured") : t("API की चाहिए", "API key required")}</span>
+          <label>
+            {t("NVIDIA API की", "NVIDIA API key")}
+            <input type="password" value={key} onChange={(event) => setKey(event.target.value)} placeholder="nvapi-…" autoComplete="off" required />
+          </label>
+          <div className="card-actions">
+            <button disabled={busy || !key.trim()}>{t("API की सेव करें", "Save API key")}</button>
+            <button className="ghost" type="button" disabled={busy} onClick={() => void submit(async () => {
+              setModels(await api.models());
+            }, t("NVIDIA की मॉडल सूची लोड हुई।", "NVIDIA model list loaded."))}>{t("मॉडल सूची लोड करें", "Load model list")}</button>
+          </div>
+          {!!models.length && <small>{models.length} {t("मॉडल मिले", "models available")}</small>}
+        </form>
+        <form className="provider settings" onSubmit={(event) => {
+          event.preventDefault();
+          void submit(() => api.saveSettings({
+            automaticModels: automatic,
+            fallbackModels: [backup1, backup2].map((model) => model.trim()).filter(Boolean).map((model) => ({ model, providerId: "nvidia" })),
+            reviewCount: automatic ? reviews : 0,
+            workspace,
+            imageProviderId: imageModel.trim() ? "nvidia" : "",
+            imageModel,
+          }), t("मॉडल सेटिंग सेव हुई।", "Model settings saved."));
+        }}>
+          <h3>{t("ऑटोमैटिक मॉडल और समीक्षा", "Automatic models and review")}</h3>
+          <label className="check">
+            <input type="checkbox" checked={automatic} onChange={(event) => setAutomatic(event.target.checked)} />
+            {t("मॉडल फ़ेल हो तो क्रम से बैकअप आज़माएँ", "Try backup models in order when a model fails")}
+          </label>
+          <div className="row2">
+            <label>{t("पहला बैकअप मॉडल", "First backup model")}<input list="nim-models" value={backup1} onChange={(event) => setBackup1(event.target.value)} /></label>
+            <label>{t("दूसरा बैकअप मॉडल", "Second backup model")}<input list="nim-models" value={backup2} onChange={(event) => setBackup2(event.target.value)} /></label>
+          </div>
+          <label>
+            {t("हर उत्तर की समीक्षा करने वाले अलग मॉडल", "Separate models to review each answer")}
+            <select disabled={!automatic} value={reviews} onChange={(event) => setReviews(Number(event.target.value))}>
+              <option value={0}>{t("कोई समीक्षा नहीं", "No reviews")}</option>
+              <option value={1}>1</option>
+              <option value={2}>2</option>
+            </select>
+          </label>
+          <small className="hint">{t("टीम में हर एजेंट का मुख्य मॉडल चुनें। अलग मॉडल उपलब्ध होने पर समीक्षा फ़ाइल में दिखेगी।", "Choose each agent’s primary model under Team. Reviews from available separate models appear in the file.")}</small>
+          <details>
+            <summary>{t("एजेंट की फ़ाइल और तस्वीर सेटिंग", "Agent file and image settings")}</summary>
+            <label>{t("एजेंट का कार्य फ़ोल्डर", "Agent workspace folder")}<input value={workspace} onChange={(event) => setWorkspace(event.target.value)} /></label>
+            <label>{t("तस्वीर बनाने वाला NIM मॉडल", "NIM image generation model")}<input value={imageModel} onChange={(event) => setImageModel(event.target.value)} /></label>
+          </details>
+          <div><button disabled={busy}>{t("सेटिंग सेव करें", "Save settings")}</button></div>
+        </form>
       </div>
-    </div>
+    </main>
   );
 }
