@@ -5,7 +5,9 @@ import { characterFrame } from "../office/characters.ts";
 const BOX_W = 30;
 const BOX_H = 44;
 
-export function SpritePreview({ agent, scale = 4, walk = true }: { agent: Agent; scale?: number; walk?: boolean }) {
+export function SpritePreview({ agent, scale = 4, walk = true, seated = false }: {
+  agent: Pick<Agent, "appearance" | "look">; scale?: number; walk?: boolean; seated?: boolean;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let frame = 0;
@@ -15,7 +17,8 @@ export function SpritePreview({ agent, scale = 4, walk = true }: { agent: Agent;
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, BOX_W * scale, BOX_H * scale);
       const step = (walk ? frame % 4 : 0) as 0 | 1 | 2 | 3;
-      const f = characterFrame(agent, { kind: "stand", dir: "down", step, blink: frame % 12 === 0 });
+      const blink = frame % 12 === 0;
+      const f = characterFrame(agent, seated ? { kind: "sit", typing: 0, blink } : { kind: "stand", dir: "down", step, blink });
       const k = Math.min((BOX_H - 2) / f.h, (BOX_W - 2) / f.w) * scale;
       const w = f.w * k;
       const h = f.h * k;
@@ -33,6 +36,6 @@ export function SpritePreview({ agent, scale = 4, walk = true }: { agent: Agent;
     draw();
     const id = setInterval(draw, 170);
     return () => clearInterval(id);
-  }, [agent, scale, walk]);
-  return <canvas ref={ref} width={BOX_W * scale} height={BOX_H * scale} className="sprite-preview" />;
+  }, [agent, scale, walk, seated]);
+  return <canvas aria-hidden="true" ref={ref} width={BOX_W * scale} height={BOX_H * scale} className="sprite-preview" />;
 }

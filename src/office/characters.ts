@@ -160,7 +160,7 @@ function lookState(src: string): LookState {
   return st;
 }
 
-export function characterFrame(agent: Agent, pose: Pose): Frame {
+export function characterFrame(agent: Pick<Agent, "appearance" | "look">, pose: Pose): Frame {
   const st = agent.look ? lookState(agent.look.src) : null;
   if (st?.status === "ready") {
     const f = st.frames;

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { seedDemoOffice } from "./helpers.ts";
 import { startServer, type RunningServer } from "../../server/index.ts";
 import { DENIED_MESSAGE } from "../../server/tools.ts";
 import { EventLog, fakeServer, rawRequest, writeSSE, type FakeServer } from "./helpers.ts";
@@ -42,7 +43,8 @@ beforeAll(async () => {
       "data: [DONE]\n\n",
     ]);
   });
-  app = await startServer({ port: 0, staticDir: null, dataDir, allowedOrigins: [] });
+  await seedDemoOffice(dataDir);
+  app = await startServer({ port: 0, staticDir: null, allowLegacyProviders: true, dataDir, allowedOrigins: [] });
   expect((await api("PUT", "/api/settings", { workspace: ws })).status).toBe(200);
   const provider = await api("POST", "/api/providers", { name: "Fake", kind: "openai", baseUrl: `${fake.url}/v1`, apiKey: "k" });
   expect(provider.status).toBe(201);
@@ -156,7 +158,7 @@ describe("origin and host checks", () => {
 
   it("allows configured origins", async () => {
     const dir = await mkdtemp(join(tmpdir(), "pixel-origin-"));
-    const other = await startServer({ port: 0, staticDir: null, dataDir: dir, allowedOrigins: ["https://office.example.com"] });
+    const other = await startServer({ port: 0, staticDir: null, allowLegacyProviders: true, dataDir: dir, allowedOrigins: ["https://office.example.com"] });
     try {
       const ok = await rawRequest(`${other.url}/api/office`, {
         headers: { origin: "https://office.example.com", host: "office.example.com" },

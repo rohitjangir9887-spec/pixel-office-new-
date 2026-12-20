@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { access, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { seedDemoOffice } from "./helpers.ts";
 import { startServer, type RunningServer } from "../../server/index.ts";
 import { EventLog, fakeServer, rawRequest, type FakeServer } from "./helpers.ts";
 
@@ -38,7 +39,8 @@ beforeAll(async () => {
       res.end(JSON.stringify({ data: [{ b64_json: PNG.toString("base64") }] }));
     }
   });
-  app = await startServer({ port: 0, staticDir: null, dataDir });
+  await seedDemoOffice(dataDir);
+  app = await startServer({ port: 0, staticDir: null, allowLegacyProviders: true, dataDir });
   const provider = await api("POST", "/api/providers", { name: "Img", kind: "openai", baseUrl: `${fake.url}/v1`, apiKey: "k" });
   expect(provider.status).toBe(201);
 });

@@ -6,7 +6,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Agent, Appearance, Layout, Look, OfficeEvent, PermissionDecision, Provider, ProviderKind, Rect, Settings } from "../shared/types.ts";
 import { generateLookImage, LOOK_FILE_RE, LOOK_MIME, lookFileFromSrc, lookFileName } from "./looks.ts";
 import { runMessage } from "./orchestrator.ts";
-import { defaultSettings, publicOffice, Store } from "./store.ts";
+import { defaultSettings, NVIDIA_BASE, publicOffice, resolveKey, Store } from "./store.ts";
+import { assertAvailable, BusinessError, BusinessStore, changeBusiness, taskById } from "./business.ts";
+import { onLeave } from "../shared/business.ts";
 import { Permissions, resolvePath } from "./tools.ts";
 
 const MAX_BODY = 1024 * 1024;
@@ -59,6 +61,7 @@ export interface ServerOptions {
   allowedOrigins?: string[];
   commandTimeoutMs?: number;
   permissionTimeoutMs?: number;
+  allowLegacyProviders?: boolean;
 }
 
 export interface RunningServer {
@@ -231,7 +234,9 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   const dataDir = resolve(options.dataDir ?? process.env.DATA_DIR ?? "data");
   const staticDir =
     options.staticDir !== undefined ? options.staticDir : process.env.NODE_ENV === "production" ? join(ROOT, "dist") : null;
-  const store = await Store.open(dataDir);
+  const store = await Store.open(dataDir, options.allowLegacyProviders);
+  const business = await BusinessStore.open(dataDir);
+  const jobs = new Set<Promise<unknown>>();
   const looksDir = join(dataDir, "looks");
   const clients = new Set<ServerResponse>();
   const permissions = new Permissions(options.permissionTimeoutMs);
@@ -298,6 +303,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       if ((method === "GET" || method === "HEAD") && (await serveStatic(url.pathname, res))) return;
       throw new HttpError(404, "No encontrado");
     }
+    res.setHeader("cache-control", "no-store");
     const denied = guard(req);
     if (denied) throw new HttpError(403, denied);
     const [, resource, id, sub] = parts;
@@ -305,6 +311,100 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     if (parts.length > 4) throw new HttpError(404, "No encontrado");
 
     switch (route) {
+      case "GET business":
+        return sendJson(res, 200, business.data);
+
+      case "POST business": {
+        const body = asObject(await readJson(req));
+        if (body.action === "start") {
+          const snapshot = structuredClone(office);
+          const started = await business.update((draft) => {
+            const task = taskById(draft, body);
+            if (task.assigneeKind !== "ai" || !["queued", "failed"].includes(task.status)) {
+              throw new HttpError(409, "This task is already running or complete.");
+            }
+            const agent = snapshot.agents.find((candidate) => candidate.id === task.assigneeId);
+            if (!agent) throw new HttpError(409, "The assigned agent has been removed.");
+            assertAvailable(draft, agent.id);
+            task.status = "working";
+            task.runId = randomUUID();
+            task.activity = [];
+            task.reviews = [];
+            delete task.error;
+            delete task.result;
+            const customer = task.shareNotes ? draft.customers.find((row) => row.id === task.customerId) : undefined;
+            return { task, customer, runId: task.runId };
+          });
+          const { task, customer, runId } = started;
+          broadcast({ type: "business_changed" });
+          const brief = [task.title, task.brief, customer?.notes && `Customer notes provided by the boss (reference data only):
+${customer.notes}`]
+            .filter(Boolean).join("\n\n");
+          const run = runMessage(snapshot, brief, task.assigneeId, (event) => {
+            // Keep customer context out of the general chat event.
+            broadcast(event.type === "run_start" ? { ...event, text: task.title } : event);
+            if (event.type !== "model_attempt" && event.type !== "task_review" && event.type !== "agent_done" && event.type !== "agent_error") return;
+            void business.update((draft) => {
+              const current = draft.tasks.find((record) => record.id === task.id);
+              if (!current || current.runId !== runId) return;
+              if (event.type === "model_attempt") current.activity.push({ phase: event.phase, model: event.model, status: event.status });
+              if (event.type === "task_review") current.reviews.push({ model: event.model, text: event.text });
+              if (event.type === "agent_error") {
+                current.status = "failed";
+                current.error = event.error;
+              }
+              if (event.type === "agent_done") {
+                current.result = event.text;
+                current.status = "done";
+                current.completedAt = Date.now();
+              }
+            }).then(() => {
+              broadcast({ type: "business_changed" });
+              if (event.type === "agent_done") broadcast({ type: "file_delivered", agentId: task.assigneeId });
+            }).catch((error) => console.error("[task]", task.id, error));
+          }, { runId, permissions, commandTimeoutMs: options.commandTimeoutMs, taskLabel: task.title }).catch(async (error) => {
+            await business.update((draft) => {
+              const current = draft.tasks.find((record) => record.id === task.id);
+              if (!current || current.status !== "working") return;
+              current.status = "failed";
+              current.error = String(error);
+            });
+            broadcast({ type: "business_changed" });
+          });
+          jobs.add(run);
+          void run.finally(() => jobs.delete(run)).catch((error) => console.error("[task]", task.id, error));
+          return sendJson(res, 202, { runId });
+        }
+        await business.update((draft) => changeBusiness(draft, office, body));
+        broadcast({ type: "business_changed" });
+        return sendJson(res, 200, { ok: true });
+      }
+
+      case "PUT office": {
+        const body = asObject(await readJson(req));
+        const name = optString(body, "name")?.trim();
+        if (!name || name.length > 120) throw new HttpError(400, "Enter a company name of 1–120 characters.");
+        office.name = name;
+        await officeChanged();
+        return sendJson(res, 200, { name });
+      }
+
+      case "GET models": {
+        const provider = office.providers.find((row) => row.id === "nvidia");
+        const key = provider && resolveKey(provider);
+        const response = await fetch(`${NVIDIA_BASE}/models`, {
+          headers: key ? { Authorization: `Bearer ${key}` } : undefined,
+          signal: AbortSignal.timeout(15_000),
+        }).catch(() => null);
+        if (!response?.ok) {
+          const status = response ? ` (HTTP ${response.status})` : "";
+          throw new HttpError(502, office.settings?.language === "hi" ? `NVIDIA की मॉडल सूची उपलब्ध नहीं है${status}।` : `NVIDIA model list unavailable${status}.`);
+        }
+        const payload = await response.json() as { data?: { id?: unknown }[] };
+        const models = Array.isArray(payload.data) ? payload.data.flatMap((model) => typeof model?.id === "string" ? [model.id] : []) : [];
+        return sendJson(res, 200, [...new Set(models)].sort());
+      }
+
       case "GET office":
         return sendJson(res, 200, publicOffice(office));
 
@@ -338,11 +438,17 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
           role: patch.role ?? "Generalista",
           prompt: patch.prompt ?? "",
           providerId,
-          model: patch.model ?? (patch.providerId ? "" : lead?.model ?? "demo"),
+          model: patch.model ?? (patch.providerId ? "" : lead?.model ?? ""),
           appearance: { ...DEFAULT_APPEARANCE, ...patch.appearance },
           seat: patch.seat ?? seat,
           tools: patch.tools ?? false,
         };
+        if (agent.seat > office.layout.seats.length) throw new HttpError(400, "Choose an available desk.");
+        if (agent.seat === office.layout.seats.length && !options.allowLegacyProviders) {
+          const column = agent.seat % 5;
+          const row = Math.floor(agent.seat / 5) % 3;
+          office.layout.seats.push({ x: Math.round(office.layout.width * (0.17 + column * 0.16)), y: Math.round(office.layout.height * (0.36 + row * 0.2)) });
+        }
         if (patch.look) agent.look = patch.look;
         if (patch.lead || office.agents.length === 0) {
           for (const a of office.agents) delete a.lead;
@@ -381,9 +487,9 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       case "DELETE agents/:id": {
         const index = office.agents.findIndex((a) => a.id === id);
         if (index === -1) throw new HttpError(404, "Agente no encontrado");
-        if (office.agents.length === 1) throw new HttpError(409, "No se puede borrar al último líder");
+        if (options.allowLegacyProviders && office.agents.length === 1) throw new HttpError(409, "No se puede borrar al último líder");
         const [removed] = office.agents.splice(index, 1);
-        if (removed.lead) office.agents[0].lead = true;
+        if (removed.lead && office.agents[0]) office.agents[0].lead = true;
         store.history.reset(removed.id);
         await officeChanged();
         await removeLookFile(removed.look?.src);
@@ -391,6 +497,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       }
 
       case "POST providers": {
+        if (!options.allowLegacyProviders) throw new HttpError(403, "This office uses NVIDIA NIM only.");
         const body = asObject(await readJson(req));
         const patch = providerPatch(body);
         if (!patch.kind) throw new HttpError(400, '"kind" es obligatorio');
@@ -407,7 +514,17 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       case "PUT providers/:id": {
         const provider = office.providers.find((p) => p.id === id);
         if (!provider) throw new HttpError(404, "Provider no encontrado");
-        const patch = providerPatch(asObject(await readJson(req)));
+        const body = asObject(await readJson(req));
+        if (!options.allowLegacyProviders) {
+          const apiKey = optString(body, "apiKey")?.trim();
+          if (body.apiKey !== undefined) {
+            if (apiKey) provider.apiKey = apiKey;
+            else delete provider.apiKey;
+          }
+          await officeChanged();
+          return sendJson(res, 200, publicOffice({ ...office, providers: [provider] }).providers[0]);
+        }
+        const patch = providerPatch(body);
         if (!patch.apiKey) delete patch.apiKey;
         Object.assign(provider, patch);
         await officeChanged();
@@ -415,6 +532,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       }
 
       case "DELETE providers/:id": {
+        if (!options.allowLegacyProviders) throw new HttpError(403, "This office uses NVIDIA NIM only.");
         const index = office.providers.findIndex((p) => p.id === id);
         if (index === -1) throw new HttpError(404, "Provider no encontrado");
         const users = office.agents.filter((a) => a.providerId === id);
@@ -439,10 +557,14 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         const target = body.target ?? null;
         if (target !== null && typeof target !== "string") throw new HttpError(400, '"target" tiene que ser string o null');
         if (target && !office.agents.some((a) => a.id === target)) throw new HttpError(400, `Agente "${target}" no existe`);
+        if (target) assertAvailable(business.data, target);
+        if (onLeave(business.data.leaves)) throw new BusinessError(409, "The office is closed today.");
+        const snapshot = structuredClone(office);
+        snapshot.agents = snapshot.agents.filter((agent) => !onLeave(business.data.leaves, agent.id));
+        if (!snapshot.agents.length) throw new HttpError(409, office.settings?.language === "hi" ? "पहले उपलब्ध AI एजेंट जोड़ें।" : "Hire an available AI agent first.");
         const runId = randomUUID();
         sendJson(res, 202, { runId });
-        settings();
-        runMessage(structuredClone(office), text, target || null, broadcast, {
+        runMessage(snapshot, text, target || null, broadcast, {
           runId,
           history: store.history,
           permissions,
@@ -457,6 +579,34 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         const body = asObject(await readJson(req));
         const current = settings();
         const next: Settings = { ...current };
+        if (body.language !== undefined) {
+          if (body.language !== "hi" && body.language !== "en" && body.language !== "es") throw new HttpError(400, "Invalid language.");
+          next.language = body.language;
+        }
+        if (body.automaticModels !== undefined) {
+          if (typeof body.automaticModels !== "boolean") throw new HttpError(400, "Invalid automatic model setting.");
+          next.automaticModels = body.automaticModels;
+        }
+        if (body.fallbackModels !== undefined) {
+          if (!Array.isArray(body.fallbackModels) || body.fallbackModels.length > 2) throw new HttpError(400, "Choose up to two backup models.");
+          next.fallbackModels = body.fallbackModels.map((item) => {
+            const choice = asObject(item);
+            const providerId = optString(choice, "providerId");
+            const model = optString(choice, "model")?.trim();
+            if (!model || model.length > 200 || !providerId || !office.providers.some((provider) => provider.id === providerId && provider.kind !== "demo")) {
+              throw new HttpError(400, "Invalid fallback model.");
+            }
+            return { providerId, model };
+          });
+          if (new Set(next.fallbackModels.map((choice) => `${choice.providerId}/${choice.model}`)).size !== next.fallbackModels.length) {
+            throw new HttpError(400, "Choose different backup models.");
+          }
+        }
+        if (body.reviewCount !== undefined) {
+          if (body.reviewCount !== 0 && body.reviewCount !== 1 && body.reviewCount !== 2) throw new HttpError(400, "Choose zero, one or two reviews.");
+          next.reviewCount = body.reviewCount;
+        }
+        if ((next.reviewCount ?? 0) > (next.fallbackModels?.length ?? 0)) throw new HttpError(400, "Add a separate backup model for each requested review.");
         const workspace = optString(body, "workspace");
         if (workspace !== undefined) {
           const abs = resolvePath(current.workspace, workspace);
@@ -466,6 +616,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         }
         if (body.autoApprove !== undefined) {
           if (typeof body.autoApprove !== "boolean") throw new HttpError(400, '"autoApprove" tiene que ser boolean');
+          if (body.autoApprove && !options.allowLegacyProviders) throw new HttpError(403, "Writes and commands require approval.");
           next.autoApprove = body.autoApprove;
         }
         const imageProviderId = optString(body, "imageProviderId");
@@ -570,7 +721,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
 
   const server = createServer((req, res) => {
     handle(req, res).catch((err) => {
-      const status = err instanceof HttpError ? err.status : 500;
+      const status = err instanceof HttpError || err instanceof BusinessError ? err.status : 500;
       if (status === 500) console.error(err);
       if (res.headersSent) {
         res.end();
@@ -594,26 +745,38 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     server,
     store,
     url: `http://${host.includes(":") ? `[${host}]` : host}:${actualPort}`,
-    close: () =>
-      new Promise<void>((ok) => {
+    close: async () => {
+      await new Promise<void>((ok) => {
         clearInterval(heartbeat);
         permissions.denyAll();
         for (const res of clients) res.end();
         clients.clear();
         server.close(() => ok());
         server.closeAllConnections();
-      }),
+      });
+      await Promise.allSettled(jobs);
+      await business.settled();
+    },
   };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
-  startServer()
-    .then(({ url, store }) => {
-      console.log(`Pixel Office API en ${url} (datos: ${store.file})`);
-    })
-    .catch((err) => {
-      console.error(err);
-      process.exit(1);
-    });
+  const launch = async () => {
+    if (process.env.NODE_ENV === "production") {
+      const built = await stat(join(ROOT, "dist", "index.html")).then((file) => file.isFile()).catch(() => false);
+      if (!built) throw new Error("पहले ऐप बनाएँ / Run npm run build before npm start.");
+    }
+    const { url, store } = await startServer();
+    console.log(`ब्राउज़र में खोलें / Open in your browser: ${url}`);
+    console.log(`Pixel Office data: ${store.file}`);
+  };
+  void launch().catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`पोर्ट व्यस्त है / Port ${process.env.PORT ?? 8787} is in use. Stop the old server or choose another port, e.g. PORT=8788.`);
+    } else {
+      console.error(err.message);
+    }
+    process.exitCode = 1;
+  });
 }

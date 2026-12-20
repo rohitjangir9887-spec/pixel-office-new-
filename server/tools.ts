@@ -88,7 +88,7 @@ export const TOOL_SPECS: ToolSpec[] = [
   },
   {
     name: "run_command",
-    description: "Ejecuta un comando de shell (/bin/sh -c) y devuelve stdout, stderr y el código de salida. Timeout de 120 s, sin entrada interactiva.",
+    description: "Ejecuta un comando de shell (sh -c) y devuelve stdout, stderr y el código de salida. Timeout de 120 s, sin entrada interactiva.",
     parameters: schema(
       { command: str("Comando a ejecutar."), cwd: str("Carpeta donde ejecutarlo. Default: el workspace.") },
       ["command"],
@@ -360,7 +360,9 @@ function runCommand(ctx: ToolContext, args: Record<string, unknown>): Promise<To
     let output = "";
     let total = 0;
     let timedOut = false;
-    const child = spawn("/bin/sh", ["-c", command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const termuxBin = process.env.PREFIX ? join(process.env.PREFIX, "bin") : dirname(process.execPath);
+    const shell = process.platform === "android" ? join(termuxBin, "sh") : "/bin/sh";
+    const child = spawn(shell, ["-c", command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const onData = (chunk: Buffer) => {
       const s = chunk.toString("utf8");
       total += s.length;

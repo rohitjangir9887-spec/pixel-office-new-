@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { OfficeEvent, PublicOffice } from "../../shared/types.ts";
+import { seedDemoOffice } from "./helpers.ts";
 import { startServer, type RunningServer } from "../../server/index.ts";
 import { parseSSE } from "../../server/providers.ts";
 
@@ -22,7 +23,8 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "pixel-office-"));
   delete process.env.ANTHROPIC_API_KEY;
   process.env.DATA_DIR = dir;
-  app = await startServer({ port: 0, staticDir: null });
+  await seedDemoOffice(dir);
+  app = await startServer({ port: 0, staticDir: null, allowLegacyProviders: true });
 });
 
 afterAll(async () => {

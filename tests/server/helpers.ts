@@ -1,3 +1,6 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { defaultOffice } from "../../server/store.ts";
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { OfficeEvent } from "../../shared/types.ts";
 import { parseSSE } from "../../server/providers.ts";
@@ -114,4 +117,8 @@ export function rawRequest(
     req.on("error", fail);
     req.end();
   });
+}
+
+export async function seedDemoOffice(dir: string) {
+  await writeFile(join(dir, "office.json"), JSON.stringify(defaultOffice()));
 }
