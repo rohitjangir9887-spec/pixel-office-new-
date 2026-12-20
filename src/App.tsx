@@ -17,6 +17,9 @@ type Tab = "office" | "business" | "team" | "models";
 export function App() {
   const engine = useMemo(() => new OfficeEngine(), []);
   const [office, setOffice] = useState<PublicOffice | null>(null);
+  const hasOffice = useRef(false);
+  const [bootError, setBootError] = useState(false);
+  const [bootAttempt, setBootAttempt] = useState(0);
   const [business, setBusiness] = useState<Business | null>(null);
   const revision = useRef(0);
   const refreshBusiness = useCallback(() => {
@@ -38,6 +41,7 @@ export function App() {
   const onEvent = useCallback((event: OfficeEvent) => {
     engine.handle(event);
     if (event.type === "office") {
+      hasOffice.current = true;
       setOffice(event.office);
       setTarget((current) => current && event.office.agents.some((agent) => agent.id === current) ? current : null);
       refreshBusiness();
@@ -52,11 +56,33 @@ export function App() {
   const language = office?.settings?.language ?? "hi";
 
   useEffect(() => {
+    const controller = new AbortController();
+    let disposed = false;
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    void api.office(controller.signal).then((snapshot) => {
+      if (!controller.signal.aborted && !hasOffice.current) onEvent({ type: "office", office: snapshot });
+    }).catch(() => {
+      if (!disposed && !hasOffice.current) setBootError(true);
+    }).finally(() => window.clearTimeout(timer));
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [bootAttempt, onEvent]);
+
+  useEffect(() => {
     document.documentElement.lang = language;
     document.title = office?.name ?? "Pixel Office";
   }, [language, office?.name]);
 
-  if (!office) return <div className="boot"><div className="boot-box"><b>Pixel Office</b><span>ऑफिस से जुड़ रहे हैं… Connecting to the office…</span></div></div>;
+  if (!office) return <div className="boot"><div className="boot-box">
+    <b>Pixel Office</b>
+    {bootError ? <>
+      <span>Termux में सर्वर चालू रखें। Keep the server running in Termux.</span>
+      <button onClick={() => { setBootError(false); setBootAttempt((attempt) => attempt + 1); }}>फिर कोशिश करें / Retry</button>
+    </> : <span>ऑफिस से जुड़ रहे हैं… Connecting to the office…</span>}
+  </div></div>;
 
   const working = runs.some((run) => !run.done);
   const unread = business?.tasks.filter((task) => task.status === "done" && !task.openedAt).length ?? 0;
@@ -83,7 +109,12 @@ export function App() {
           </main>
         )}
         {tab === "business" && (business
-          ? <BusinessOffice office={office} data={business} openTaskId={openTaskId} setOpenTaskId={setOpenTaskId} />
+          ? <BusinessOffice office={office} data={business} openTaskId={openTaskId} setOpenTaskId={setOpenTaskId}
+            onSaved={(name) => {
+              if (name) setOffice((current) => current && { ...current, name });
+              if (!live) refreshBusiness();
+            }}
+          />
           : <button className="ghost" onClick={refreshBusiness}>↻ Reload / दोबारा लोड करें</button>)}
         {tab === "team" && <TeamEditor office={office} looks={looks} />}
         {tab === "models" && <ProvidersEditor office={office} models={models} setModels={setModels} />}

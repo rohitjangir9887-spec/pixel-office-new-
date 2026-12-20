@@ -63,11 +63,12 @@ function MenuPrice({ item, send }: { item: MenuItem; send: Action }) {
   </Form>;
 }
 
-export function BusinessOffice({ office, data, openTaskId, setOpenTaskId }: {
+export function BusinessOffice({ office, data, openTaskId, setOpenTaskId, onSaved }: {
   office: PublicOffice;
   data: Business;
   openTaskId: string | null;
   setOpenTaskId: (id: string | null) => void;
+  onSaved: (companyName?: string) => void;
 }) {
   const t = useText();
   const [section, setSection] = useState<Section>("desk");
@@ -93,8 +94,13 @@ export function BusinessOffice({ office, data, openTaskId, setOpenTaskId }: {
   const send: Action = async (payload) => {
     setError("");
     try {
-      if (payload.action === "company") await api.rename(String(payload.name));
-      else await api.changeBusiness(payload);
+      if (payload.action === "company") {
+        const company = await api.rename(String(payload.name));
+        onSaved(company.name);
+      } else {
+        await api.changeBusiness(payload);
+        onSaved();
+      }
       return true;
     } catch (err) {
       setError((err as Error).message);

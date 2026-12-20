@@ -8,13 +8,15 @@ Termux में ये कमांड चलाएँ।
 
 ```sh
 pkg update
-pkg install git nodejs-lts
+pkg install git nodejs-lts npm
+cd "$HOME"
 git clone https://github.com/rohitjangir9887-spec/pixel-office-new-.git
 cd pixel-office-new-
+test -f scripts/termux.sh || git switch --track origin/codex/termux-hindi-office
 bash scripts/termux.sh
 ```
 
-Chrome या अपने फ़ोन के ब्राउज़र में **http://127.0.0.1:8787** खोलें। Termux में सर्वर चालू रखें। अगली बार ऐप चलाने के लिए repo के फ़ोल्डर में `npm start` चलाएँ। अपडेट लेने के बाद `bash scripts/termux.sh` फिर चलाएँ।
+Chrome या अपने फ़ोन के ब्राउज़र में **http://127.0.0.1:8787** खोलें। Termux में सर्वर चालू रखें। अगली बार repo के फ़ोल्डर में `bash scripts/termux.sh --start` चलाएँ। अपडेट के लिए पहले सर्वर को Ctrl+C से रोकें, फिर `git pull --ff-only` और `bash scripts/termux.sh` चलाएँ। 8787 व्यस्त हो तो `PORT=8788 bash scripts/termux.sh --start` चलाकर **http://127.0.0.1:8788** खोलें।
 
 ## NVIDIA NIM सेटअप
 

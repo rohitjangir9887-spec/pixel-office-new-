@@ -360,7 +360,8 @@ function runCommand(ctx: ToolContext, args: Record<string, unknown>): Promise<To
     let output = "";
     let total = 0;
     let timedOut = false;
-    const shell = process.platform === "android" && process.env.PREFIX ? join(process.env.PREFIX, "bin", "sh") : "/bin/sh";
+    const termuxBin = process.env.PREFIX ? join(process.env.PREFIX, "bin") : dirname(process.execPath);
+    const shell = process.platform === "android" ? join(termuxBin, "sh") : "/bin/sh";
     const child = spawn(shell, ["-c", command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const onData = (chunk: Buffer) => {
       const s = chunk.toString("utf8");

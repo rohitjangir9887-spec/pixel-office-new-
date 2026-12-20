@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -284,8 +284,12 @@ export class Store {
     const data = JSON.stringify(this.office, null, 2) + "\n";
     const next = this.writing.then(async () => {
       const tmp = `${this.file}.${randomUUID()}.tmp`;
-      await writeFile(tmp, data, { encoding: "utf8", mode: 0o600 });
-      await rename(tmp, this.file);
+      try {
+        await writeFile(tmp, data, { encoding: "utf8", mode: 0o600 });
+        await rename(tmp, this.file);
+      } finally {
+        await unlink(tmp).catch(() => {});
+      }
     });
     this.writing = next.catch(() => {});
     return next;

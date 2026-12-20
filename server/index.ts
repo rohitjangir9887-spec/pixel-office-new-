@@ -762,12 +762,21 @@ ${customer.notes}`]
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
-  startServer()
-    .then(({ url, store }) => {
-      console.log(`Pixel Office API en ${url} (datos: ${store.file})`);
-    })
-    .catch((err) => {
-      console.error(err);
-      process.exit(1);
-    });
+  const launch = async () => {
+    if (process.env.NODE_ENV === "production") {
+      const built = await stat(join(ROOT, "dist", "index.html")).then((file) => file.isFile()).catch(() => false);
+      if (!built) throw new Error("पहले ऐप बनाएँ / Run npm run build before npm start.");
+    }
+    const { url, store } = await startServer();
+    console.log(`ब्राउज़र में खोलें / Open in your browser: ${url}`);
+    console.log(`Pixel Office data: ${store.file}`);
+  };
+  void launch().catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`पोर्ट व्यस्त है / Port ${process.env.PORT ?? 8787} is in use. Stop the old server or choose another port, e.g. PORT=8788.`);
+    } else {
+      console.error(err.message);
+    }
+    process.exitCode = 1;
+  });
 }
